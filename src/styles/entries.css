@@ -66,3 +66,15 @@
 }
 .entry-row--text-only { grid-template-columns: minmax(0, 1fr); }
 .entry-row--text-only .entry-row__media { display: none; }
+
+.project-row:not(.entry-row--text-only) {
+  grid-template-columns: minmax(0, 3fr) minmax(0, 4fr);
+}
+
+.project-row iframe.project-row__image {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 21 / 9;
+  border: 0;
+}

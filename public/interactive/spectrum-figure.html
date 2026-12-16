@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mass spectrum to molecule</title>
+<!--
+  Mass spectrum to molecule: an animated 3D schematic (three.js r147).
+  Embed it with an iframe, for example:
+    <iframe src="spectrum-figure.html" title="Mass spectrum to molecule, animated 3D schematic"
+            style="width:100%;aspect-ratio:21/9;border:0" loading="lazy"></iframe>
+  Options, added to the src as a query string (e.g. spectrum-figure.html?theme=dark&bg=0d1c24):
+    theme=light|dark|auto   colours of the figure (default light; auto follows the visitor's system)
+    bg=rrggbb               solid background colour (default transparent: your page shows through)
+    autoplay=0              start paused (visitors who ask for reduced motion always start paused)
+    orbit=0                 turn off drag-to-rotate
+  Double-click resets the view. Needs internet access to cdn.jsdelivr.net (three.js) and Google Fonts.
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass+Mono:wght@600&family=Overpass:wght@400;600;700;800&family=STIX+Two+Text:ital@1&display=swap" rel="stylesheet">
+
+<style>
+html,body{margin:0;height:100%;background:transparent;overflow:hidden;font:16px/1.4 Overpass,"Helvetica Neue",Arial,sans-serif}
+#stage{position:fixed;inset:0}
+#stage canvas{display:block;width:100%;height:100%}
+#msg{position:absolute;inset:0;display:grid;place-items:center;margin:0;color:#4d5d66;text-align:center;padding:16px}
+#play{position:absolute;right:10px;bottom:10px;width:40px;height:40px;padding:0;border-radius:50%;border:1.5px solid currentColor;background:transparent;color:#13242e;display:grid;place-items:center;cursor:pointer;opacity:.7}
+#play:hover,#play:focus-visible{opacity:1}
+#play:focus-visible{outline:3px solid #d6127e;outline-offset:2px}
+#play svg{width:16px;height:16px;fill:currentColor}
+#play {
+  display: none !important;
+}
+</style>
+</head>
+<body>
+<div id="stage" role="img" aria-label="Animated 3D schematic: a mass spectrum, with its molecule floating above it, passes through an encoder that predicts its fingerprint, a column of bits. A GPT decoder takes the fingerprint and the molecule's formula, C2H4, and writes a column of SMILES tokens spelling ethylene. Encoder blocks light amber and decoder blocks magenta as the signal passes."><p id="msg">Loading the 3D figure…</p></div>
+<button id="play" type="button" aria-label="Pause animation" hidden></button>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+const $ = s => document.querySelector(s);
+const stage = $('#stage'), playBtn = $('#play');
+try {
+
+/* ---------- options ---------- */
+const q = new URLSearchParams(location.search);
+const THEME = q.get('theme') || 'light';
+const bg = q.get('bg') || '';
+if (/^[0-9a-f]{6}$/i.test(bg)) document.body.style.background = '#' + bg;
+const ORBIT = q.get('orbit') !== '0';
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const SANS = 'Overpass, "Helvetica Neue", Arial, sans-serif';
+const SERIF = '"STIX Two Text", "Times New Roman", serif';
+const MONO = '"Overpass Mono", Menlo, Consolas, monospace';
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const hex = n => '#' + n.toString(16).padStart(6, '0');
+
+const PAL = {
+  light: {ink: 0x13242e, mut: 0x4d5d66, sea: 0xbfe3ee, brown: 0xa8551b, mag: 0xd6127e, amber: 0xf0962a, cell: 0xffffff, carbon: 0x3b4248, hyd: 0xf4f4ef, bond: 0x8e989e, shadow: 0.13, layer: 0.32},
+  dark:  {ink: 0xe6eee8, mut: 0x9fb2ba, sea: 0x2a6377, brown: 0xe08a4c, mag: 0xff5aac, amber: 0xffa94a, cell: 0x16313d, carbon: 0x7f8a91, hyd: 0xf4f4ef, bond: 0x6f7c84, shadow: 0.4, layer: 0.4}
+};
+const mq = matchMedia('(prefers-color-scheme: dark)');
+const isDark = () => THEME === 'dark' || (THEME === 'auto' && mq.matches);
+let P = isDark() ? PAL.dark : PAL.light;
+
+let playing = true, t0 = performance.now(), moved = false;
+
+const renderer = new THREE.WebGLRenderer({antialias: true, alpha: true});
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+renderer.setClearColor(0x000000, 0);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const aniso = renderer.capabilities.getMaxAnisotropy();
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(28, 1, 0.1, 300);
+const controls = new THREE.OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.enableZoom = false;   /* so the mouse wheel still scrolls your page */
+controls.enablePan = false;
+controls.enabled = ORBIT;
+renderer.domElement.style.touchAction = 'pan-y';   /* vertical swipes scroll the page on phones */
+renderer.domElement.style.cursor = ORBIT ? 'grab' : 'default';
+controls.addEventListener('start', () => { moved = true; });
+const TARGET = V(-2.4, 2.3, 0);
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8a80, 0.75));
+scene.add(new THREE.AmbientLight(0xffffff, 0.25));
+const sun = new THREE.DirectionalLight(0xffffff, 0.75);
+sun.position.set(-5, 13, 9);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, {left: -15, right: 15, top: 12, bottom: -12, near: 1, far: 50});
+sun.shadow.bias = -0.0006;
+scene.add(sun);
+
+/* ---------- text as textures ---------- */
+function textCanvas(runs, o) {
+  const px = 120, c = document.createElement('canvas'), g = c.getContext('2d');
+  const font = r => `${r.i ? 'italic ' : ''}${r.w || o.w || 600} ${r.sub ? Math.round(px * 0.62) : px}px ${r.f || o.f || SANS}`;
+  let w = 0;
+  for (const r of runs) { g.font = font(r); r.m = g.measureText(r.t).width; w += r.m; }
+  const pad = Math.round(px * 0.12);
+  c.width = Math.ceil(w + pad * 2); c.height = Math.round(px * 1.4);
+  let x = pad;
+  for (const r of runs) { g.font = font(r); g.fillStyle = r.c || o.c; g.fillText(r.t, x, px * 1.02 + (r.sub ? px * 0.2 : 0)); x += r.m; }
+  return c;
+}
+function texOf(c) { const t = new THREE.CanvasTexture(c); t.anisotropy = aniso; return t; }
+const runsOf = r => typeof r === 'string' ? [{t: r}] : r;
+
+let world, cells = [], bits = [], encBlocks = [], decBlocks = [], pulse, mol, cellBase, magC, seaC, ambC;
+
+function tag(runs, h, pos, o = {}) {
+  const c = textCanvas(runsOf(runs), {c: o.c || hex(P.ink), w: o.w, f: o.f});
+  const m = new THREE.SpriteMaterial({map: texOf(c), transparent: true, depthWrite: false, rotation: o.rot || 0});
+  const s = new THREE.Sprite(m), H = h * 1.4;
+  s.scale.set(H * c.width / c.height, H, 1);
+  s.position.copy(pos);
+  s.renderOrder = 2;
+  world.add(s);
+  return s;
+}
+function decal(runs, h, o = {}) {
+  const c = textCanvas(runsOf(runs), {c: o.c || hex(P.ink), w: o.w, f: o.f});
+  const H = h * 1.4, W = H * c.width / c.height;
+  return new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshBasicMaterial({map: texOf(c), transparent: true, depthWrite: false}));
+}
+
+/* ---------- shapes ---------- */
+const solid = (color, extra = {}) => new THREE.MeshStandardMaterial({color, roughness: 0.62, metalness: 0, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, ...extra});
+const line = (opacity = 0.9) => new THREE.LineBasicMaterial({color: P.ink, transparent: opacity < 1, opacity});
+
+function box(w, h, d, mat, pos) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.copy(pos); m.castShadow = true;
+  return m;
+}
+function rod(a, b, r, mat) {
+  const d = new THREE.Vector3().subVectors(b, a), L = d.length();
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, L, 20), mat);
+  m.position.copy(a).addScaledVector(d, 0.5);
+  m.quaternion.setFromUnitVectors(V(0, 1, 0), d.normalize());
+  m.castShadow = true;
+  return m;
+}
+function cone(tip, dir, r, len, mat) {
+  const m = new THREE.Mesh(new THREE.ConeGeometry(r, len, 28), mat);
+  const u = dir.clone().normalize();
+  m.quaternion.setFromUnitVectors(V(0, 1, 0), u);
+  m.position.copy(tip).addScaledVector(u, -len / 2);
+  m.castShadow = true;
+  return m;
+}
+function arrow(a, b, mat) {
+  const g = new THREE.Group(), u = new THREE.Vector3().subVectors(b, a).normalize();
+  g.add(rod(a, b.clone().addScaledVector(u, -0.3), 0.055, mat), cone(b, u, 0.17, 0.42, mat));
+  return g;
+}
+/* one slab of a square frustum along x: faces of height h and depth d at each end */
+function slab(x0, x1, h0, h1, d0, d1) {
+  const q = (x, h, d, sy, sz) => [x, sy * h / 2, sz * d / 2];
+  const A = [q(x0, h0, d0, -1, -1), q(x0, h0, d0, 1, -1), q(x0, h0, d0, 1, 1), q(x0, h0, d0, -1, 1)];
+  const B = [q(x1, h1, d1, -1, -1), q(x1, h1, d1, 1, -1), q(x1, h1, d1, 1, 1), q(x1, h1, d1, -1, 1)];
+  const faces = [[A[0], A[3], A[2], A[1]], [B[0], B[1], B[2], B[3]], [A[0], A[1], B[1], B[0]], [A[1], A[2], B[2], B[1]], [A[2], A[3], B[3], B[2]], [A[3], A[0], B[0], B[3]]];
+  const pos = [];
+  for (const [a, b, c, d] of faces) pos.push(...a, ...b, ...c, ...a, ...c, ...d);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+/* a frustum built from n blocks, each of which can light up on its own */
+function frustum(x0, x1, h0, h1, d0, d1, color, n = 4) {
+  const g = new THREE.Group(), blocks = [];
+  const at = f => [x0 + (x1 - x0) * f, h0 + (h1 - h0) * f, d0 + (d1 - d0) * f];
+  for (let i = 0; i < n; i++) {
+    const [xa, ha, da] = at(i / n), [xb, hb, db] = at((i + 1) / n);
+    const geo = slab(xa, xb, ha, hb, da, db);
+    const mesh = new THREE.Mesh(geo, solid(color, {side: THREE.DoubleSide}));
+    mesh.castShadow = true;
+    mesh.userData.x = [Math.min(xa, xb), Math.max(xa, xb)];
+    g.add(mesh, new THREE.LineSegments(new THREE.EdgesGeometry(geo), line(0.85)));
+    blocks.push(mesh);
+  }
+  g.userData.blocks = blocks;
+  return g;
+}
+/* a thin line through pts, with an arrowhead at the last point */
+function elbow(pts, mat) {
+  const g = new THREE.Group();
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i], b = pts[i + 1], last = i === pts.length - 2;
+    const u = new THREE.Vector3().subVectors(b, a).normalize();
+    g.add(rod(a, last ? b.clone().addScaledVector(u, -0.3) : b, 0.04, mat));
+    if (last) g.add(cone(b, u, 0.15, 0.38, mat));
+    else { const j = new THREE.Mesh(new THREE.SphereGeometry(0.04, 12, 8), mat); j.position.copy(b); g.add(j); }
+  }
+  return g;
+}
+
+/* ---------- the figure ---------- */
+const Y = 1.6, ROW = -0.85;
+const PEAKS = [[0.08, 0.85], [0.18, 0.12], [0.26, 0.2], [0.36, 0.08], [0.47, 0.32], [0.55, 0.15], [0.63, 0.42], [0.72, 0.1], [0.8, 1.0], [0.88, 0.25], [0.94, 0.07]];
+const TOKENS = ['<bos>', 'C', '=', 'C', '<eos>', '<pad>'];
+const BITS = [0.06, 0.92, 0.12, 0.7, 0.03, 0.18, 0.96, 0.35, 0.05, 0.82, 0.1, 0.58, 0.04, 0.22];
+
+function dispose(o) {
+  o.traverse(n => {
+    if (n.geometry) n.geometry.dispose();
+    if (n.material) { if (n.material.map) n.material.map.dispose(); n.material.dispose(); }
+  });
+}
+
+function build() {
+  P = isDark() ? PAL.dark : PAL.light;
+  playBtn.style.color = hex(P.ink);
+  if (world) { scene.remove(world); dispose(world); }
+  world = new THREE.Group(); scene.add(world);
+  cells = [];
+  const ink = solid(P.ink), inkHex = hex(P.ink), mutHex = hex(P.mut);
+
+  /* ground that only catches shadows */
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 40), new THREE.ShadowMaterial({opacity: P.shadow, depthWrite: false}));
+  ground.rotation.x = -Math.PI / 2; ground.position.y = -0.34; ground.receiveShadow = true;
+  world.add(ground);
+
+  /* mass spectrum */
+  const sx0 = -10.9, sx1 = -6.5;
+  world.add(box(4.75, 0.06, 0.06, ink, V((sx0 - 0.2 + sx1) / 2, 0, 0)));
+  world.add(box(0.06, 3.85, 0.06, ink, V(sx0, 1.62, 0)));
+  const peakMat = solid(P.brown);
+  for (const [f, h] of PEAKS) {
+    const H = h * 3.0;
+    world.add(box(0.11, H, 0.5, peakMat, V(sx0 + 0.25 + f * (sx1 - sx0 - 0.45), H / 2 + 0.03, 0)));
+  }
+  tag([{t: 'm/z', i: true, w: 400, f: SERIF}], 0.36, V(-6.7, -0.42, 0), {c: inkHex});
+  tag('Intensity', 0.34, V(-11.28, 1.6, 0), {c: mutHex, w: 400, rot: Math.PI / 2});
+  tag('Mass spectrum', 0.4, V(-8.7, ROW, 0), {w: 700});
+
+  /* the molecule: ethylene, ball and stick */
+  mol = new THREE.Group();
+  const s = 0.62, C1 = V(-0.665 * s, 0, 0), C2 = V(0.665 * s, 0, 0);
+  const Hs = [[-1.23, 0.929], [-1.23, -0.929], [1.23, 0.929], [1.23, -0.929]].map(([x, y]) => V(x * s, y * s, 0));
+  const cM = solid(P.carbon, {roughness: 0.4}), hM = solid(P.hyd, {roughness: 0.4}), bM = solid(P.bond, {roughness: 0.5});
+  for (const c of [C1, C2]) { const m = new THREE.Mesh(new THREE.SphereGeometry(0.26, 32, 20), cM); m.position.copy(c); mol.add(m); }
+  Hs.forEach((h, i) => {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.17, 28, 18), hM); m.position.copy(h); mol.add(m);
+    mol.add(rod(i < 2 ? C1 : C2, h, 0.05, bM));
+  });
+  for (const o of [-0.085, 0.085]) mol.add(rod(V(C1.x, o, 0), V(C2.x, o, 0), 0.045, bM));
+  mol.traverse(n => { n.castShadow = false; });
+  mol.scale.setScalar(1.3);
+  mol.position.set(-8.55, 4.75, 0);
+  world.add(mol);
+
+  /* encoder → fingerprint → GPT decoder */
+  world.add(arrow(V(-6.2, Y, 0), V(-4.8, Y, 0), ink));
+  const enc = frustum(-4.45, -1.75, 3.6, 1.3, 1.8, 0.9, P.sea); enc.position.y = Y; world.add(enc);
+  encBlocks = enc.userData.blocks;
+
+  /* predicted fingerprint: a column of bits, each shaded by its predicted probability */
+  cellBase = new THREE.Color(P.cell); magC = new THREE.Color(P.mag);
+  seaC = new THREE.Color(P.sea); ambC = new THREE.Color(P.amber);
+  bits = [];
+  const bw = 0.46, bh = 0.2, bgap = 0.03, fx = -0.8;
+  BITS.forEach((p, i) => {
+    const y = Y + (BITS.length / 2 - i - 0.5) * (bh + bgap);
+    const m = box(bw, bh, bw, solid(P.cell), V(fx, y, 0));
+    m.userData.p = p;
+    world.add(m, new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), line(0.6)).translateX(fx).translateY(y));
+    bits.push(m);
+  });
+  tag('Fingerprint', 0.4, V(fx, ROW, 0), {w: 700});
+
+  const dx0 = 0.15, dx1 = 2.85, dd0 = 0.9, dd1 = 1.8;
+  const dec = frustum(dx0, dx1, 1.3, 3.6, dd0, dd1, P.sea); dec.position.y = Y; world.add(dec);
+  decBlocks = dec.userData.blocks;
+  const gpt = decal('GPT', 0.55, {w: 800});
+  gpt.position.set((dx0 + dx1) / 2, Y, (dd0 + dd1) / 4 + 0.012);
+  gpt.rotation.y = -Math.atan2((dd1 - dd0) / 2, dx1 - dx0);
+  world.add(gpt);
+
+  /* the molecule's formula goes into the decoder too */
+  const FY = 4.75;
+  world.add(rod(V(-6.95, FY, 0), V(-4.15, FY, 0), 0.04, ink));
+  tag('Formula', 0.4, V(-3.1, FY, 0), {w: 700});
+  tag([{t: 'C'}, {t: '2', sub: true}, {t: 'H'}, {t: '4', sub: true}], 0.4, V(-3.1, FY - 0.55, 0), {w: 700});
+  world.add(elbow([V(-2.05, FY, 0), V(1.5, FY, 0), V(1.5, 3.0, 0)], ink));
+
+  /* vector of SMILES tokens */
+  world.add(arrow(V(3.2, Y, 0), V(4.35, Y, 0), ink));
+  const cw = 1.45, ch = 0.6, cd = 1.0, gap = 0.04, cx = 5.3;
+  TOKENS.forEach((t, i) => {
+    const y = Y + (TOKENS.length / 2 - i - 0.5) * (ch + gap);
+    const m = box(cw, ch, cd, solid(P.cell), V(cx, y, 0));
+    world.add(m, new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), line()).translateX(cx).translateY(y));
+    const special = t.startsWith('<');
+    const d = decal(t, 0.32, {f: MONO, w: 600, c: special ? mutHex : inkHex});
+    d.position.set(cx, y, cd / 2 + 0.01);
+    world.add(d);
+    cells.push(m);
+  });
+  tag('SMILES tokens', 0.4, V(cx, ROW, 0), {w: 700});
+
+  /* the pulse that carries the signal */
+  pulse = new THREE.Mesh(new THREE.SphereGeometry(0.15, 24, 16), new THREE.MeshBasicMaterial({color: P.mag}));
+  pulse.visible = false;
+  world.add(pulse);
+
+  still();
+}
+
+/* ---------- motion ---------- */
+const lerp = (a, b, f) => a + (b - a) * Math.min(1, Math.max(0, f));
+function still() {
+  if (!world) return;
+  pulse.visible = false;
+  bits.forEach(b => b.material.color.copy(cellBase).lerp(magC, b.userData.p));
+  cells.forEach(c => c.material.color.copy(cellBase));
+  [...encBlocks, ...decBlocks].forEach(b => b.material.color.copy(seaC));
+  mol.rotation.set(0.35, -0.2, 0.12);
+}
+function animate(t) {
+  const T = 8.2, u = t % T;
+  /* the pulse's path: [time, x] */
+  const K = [[0, -6.3], [0.6, -4.45], [2.2, -1.75], [2.6, -0.8], [3.0, 0.15], [4.6, 2.85], [5.0, 4.4]];
+  let x = K[K.length - 1][1];
+  for (let i = 1; i < K.length; i++) if (u < K[i][0]) { x = lerp(K[i - 1][1], K[i][1], (u - K[i - 1][0]) / (K[i][0] - K[i - 1][0])); break; }
+  const fade = u < 7.6 ? 1 : lerp(1, 0, (u - 7.6) / 0.6);
+  pulse.visible = u < 5.0;
+  pulse.position.set(x, Y, 0);
+  pulse.material.color.set(x < -0.8 ? P.amber : P.mag);
+  /* a block flashes while the pulse is inside it, then fades back */
+  const tAt = q => { for (let i = 1; i < K.length; i++) if (q <= K[i][1]) return lerp(K[i - 1][0], K[i][0], (q - K[i - 1][1]) / (K[i][1] - K[i - 1][1])); return K[K.length - 1][0]; };
+  const glow = (blocks, c) => blocks.forEach(b => {
+    const [xa, xb] = b.userData.x;
+    const a = x >= xa && x <= xb && u < 5.0 ? 0.85 : x > xb ? 0.85 * Math.exp(-(u - tAt(xb)) / 0.35) : 0;
+    b.material.color.copy(seaC).lerp(c, a);
+  });
+  glow(encBlocks, ambC);
+  glow(decBlocks, magC);
+  const lit = 0.15 + 0.85 * Math.min(1, Math.max(0, (u - 2.4) / 0.4)) * fade;
+  bits.forEach(b => b.material.color.copy(cellBase).lerp(magC, b.userData.p * lit));
+  const step = (u - 5.0) / 0.42;
+  cells.forEach((c, i) => {
+    const a = u < 5.0 || step < i ? 0 : step < i + 1 ? 0.55 : 0.28;
+    c.material.color.copy(cellBase).lerp(magC, a * fade);
+  });
+  mol.rotation.set(0.35, -0.2 + t * 0.45, 0.12);
+}
+
+/* ---------- view ---------- */
+function size() {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  if (!w || !h) return;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+function home() {
+  const vf = camera.fov * Math.PI / 180, hf = 2 * Math.atan(Math.tan(vf / 2) * camera.aspect);
+  const d = Math.max(9.6 / Math.tan(hf / 2), 4.0 / Math.tan(vf / 2));
+  camera.position.copy(TARGET).addScaledVector(V(0.1, 0.24, 1).normalize(), d);
+  controls.target.copy(TARGET);
+  controls.update();
+}
+const ro = new ResizeObserver(() => { size(); if (!moved) home(); draw(); });
+ro.observe(stage);
+renderer.domElement.addEventListener('dblclick', () => { moved = false; home(); });
+
+function draw() { if (world) renderer.render(scene, camera); }
+
+/* render only while the figure is on screen */
+let visible = true, raf = 0;
+function frame(now) {
+  raf = 0;
+  if (!visible) return;
+  controls.update();
+  if (playing) animate((now - t0) / 1000);
+  draw();
+  raf = requestAnimationFrame(frame);
+}
+const kick = () => { if (!raf && visible && world && !window.__still) raf = requestAnimationFrame(frame); };
+const io = new IntersectionObserver(e => { visible = e[e.length - 1].isIntersecting; kick(); });
+io.observe(stage);
+
+/* pause / play */
+const ICON_PAUSE = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="2" width="3.5" height="12" rx="1"/><rect x="9.5" y="2" width="3.5" height="12" rx="1"/></svg>';
+const ICON_PLAY = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.2v11.6a.8.8 0 0 0 1.2.7l9.3-5.8a.8.8 0 0 0 0-1.4L5.2 1.5A.8.8 0 0 0 4 2.2z"/></svg>';
+function setPlay(on) {
+  playing = on;
+  playBtn.innerHTML = on ? ICON_PAUSE : ICON_PLAY;
+  playBtn.setAttribute('aria-label', on ? 'Pause animation' : 'Play animation');
+  if (on) t0 = performance.now(); else { still(); draw(); }
+}
+playBtn.addEventListener('click', () => setPlay(!playing));
+
+if (THEME === 'auto') mq.addEventListener('change', () => { build(); draw(); });
+
+/* start once the fonts are in, so the labels are drawn in them */
+const fontsIn = Promise.all([
+  '400 40px Overpass', '600 40px Overpass', '700 40px Overpass', '800 40px Overpass', '600 40px "Overpass Mono"'
+].map(f => document.fonts.load(f, 'Ab<=>')).concat(document.fonts.load('italic 40px "STIX Two Text"', 'm/z')));
+Promise.race([fontsIn, new Promise(r => setTimeout(r, 2500))]).catch(() => {}).then(() => {
+  stage.appendChild(renderer.domElement);
+  $('#msg').remove();
+  size(); home(); build();
+  setPlay(playing);
+  playBtn.hidden = false;
+  draw();
+  window.__figure = {draw: t => { if (t == null) still(); else animate(t); controls.update(); draw(); }};
+  kick();
+});
+
+} catch (e) {
+  $('#msg').textContent = 'This 3D figure needs WebGL, which this browser has turned off.';
+}
+}
+</script>
+</body>
+</html>

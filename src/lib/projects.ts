@@ -8,20 +8,32 @@ export interface ProjectEntry {
   heroImage?: string;
   /** Leave empty for a decorative image already described by the title. */
   heroImageAlt?: string;
+  figure?: string;
 }
 export const featuredProjects: ProjectEntry[] = [
   {
-    title: "Optimising MXene Stability with Deep Q-Learning",
-    description:
-      "A deep Q-learning agent trained in a custom environment to optimize MAX-to-MXene synthesis and enhance stability, leveraging a novel, custom-compiled dataset from the literature. The project will end with experimental validation of the agent's performance.",
-    tags: ["Optimisation", "Deep RL", "Chemistry"],
-    status: "Research Project",
+  title: "De Novo Molecular Identification from Mass Spectra",
+  description:
+    "Developed a generative model for de novo identification of small molecules " +
+    "from their tandem mass spectra (MS/MS): a transformer encoder predicts a " +
+    "chemical fingerprint from each spectrum, and a GPT decoder generates SMILES " +
+    "strings for candidate structures from that fingerprint and the molecular formula.",
+  tags: ["Generative AI", "Transformers", "Mass Spectrometry"],
+  status: "Research Project",
+  figure: "/interactive/spectrum-figure.html",
   },
   {
     title: "Automating Repetitive Line Drawing from a Reference and a Character Design",
     description:
       "A PPO agent trained in a custom simulated environment to imitate in-between artists and draw line art from a reference and a character design.",
     tags: ["Computer Graphics", "Deep RL", "PPO"],
+    status: "Research Project",
+  },
+  {
+    title: "Optimising MXene Stability with Deep Q-Learning",
+    description:
+      "A deep Q-learning agent trained in a custom environment to optimize MAX-to-MXene synthesis and enhance stability, leveraging a novel, custom-compiled dataset from the literature. The project will end with experimental validation of the agent's performance.",
+    tags: ["Optimisation", "Deep RL", "Chemistry"],
     status: "Research Project",
   },
   {

@@ -19,8 +19,19 @@ const thumbnailSrc = heroImage
   : undefined;
 ---
 
-<article data-entry-row class:list={["entry-row", "project-row", { "entry-row--text-only": !thumbnailSrc }]}>
-  {thumbnailSrc && (
+<article data-entry-row class:list={["entry-row", "project-row", { "entry-row--text-only": !thumbnailSrc && !project.figure }]}>
+  {project.figure && (
+    <div class="entry-row__media project-row__media">
+      <iframe
+        src={sitePath(project.figure)}
+        title={`${project.title} — model diagram`}
+        class="entry-row__image project-row__image"
+        loading="lazy"
+        style="background: #fff;"
+      ></iframe>
+    </div>
+  )}
+  {!project.figure && thumbnailSrc && (
     <div class="entry-row__media project-row__media">
       <img
         data-entry-thumbnail class="entry-row__image project-row__image"
