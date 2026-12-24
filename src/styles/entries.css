@@ -71,6 +71,15 @@
   grid-template-columns: minmax(0, 3fr) minmax(0, 4fr);
 }
 
+.project-row video.project-row__image {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 2 / 1;
+  object-fit: contain;
+  border: 0;
+}
+
 .project-row iframe.project-row__image {
   display: block;
   width: 100%;

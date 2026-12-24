@@ -9,8 +9,24 @@ export interface ProjectEntry {
   /** Leave empty for a decorative image already described by the title. */
   heroImageAlt?: string;
   figure?: string;
+  /** Optional public/ path to a short MP4 shown in the card (muted, looping). */
+  video?: string;
+  /** Optional public/ path to an image shown before the video plays. */
+  videoPoster?: string;
 }
 export const featuredProjects: ProjectEntry[] = [
+   {
+    title: "Robot Path Planning",
+    description:
+      "Robot path planing in uncertain environments using Single and Double Oracle algorithms," +
+      "with an adversary chooses where to place sensors to increase the cost on the robot. " +
+      "Implemented in Julia, with HiGHS as the LP solver.",
+    tags: ["Robotics", "Path Planing", "Game Theory", "Optimisation", "Julia Programming Language"],
+    status: "Project",
+    href: "https://github.com/Nour-Aldein2/Adversary_Controlled_Planning",
+    video: "/videos/robot-path-planning/iterations.mp4",
+    videoPoster: "/videos/robot-path-planning/poster.png",
+  },
   {
   title: "De Novo Molecular Identification from Mass Spectra",
   description:

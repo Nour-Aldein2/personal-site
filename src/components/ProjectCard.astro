@@ -19,7 +19,7 @@ const thumbnailSrc = heroImage
   : undefined;
 ---
 
-<article data-entry-row class:list={["entry-row", "project-row", { "entry-row--text-only": !thumbnailSrc && !project.figure }]}>
+<article data-entry-row class:list={["entry-row", "project-row", { "entry-row--text-only": !thumbnailSrc && !project.figure && !project.video }]}>
   {project.figure && (
     <div class="entry-row__media project-row__media">
       <iframe
@@ -31,7 +31,22 @@ const thumbnailSrc = heroImage
       ></iframe>
     </div>
   )}
-  {!project.figure && thumbnailSrc && (
+  {!project.figure && project.video && (
+    <div class="entry-row__media project-row__media">
+      <video
+        data-entry-thumbnail class="entry-row__image project-row__image"
+        src={sitePath(project.video)}
+        poster={project.videoPoster ? sitePath(project.videoPoster) : undefined}
+        aria-label={`${project.title}: animation of the algorithm's iterations`}
+        autoplay
+        muted
+        loop
+        playsinline
+        preload="metadata"
+      ></video>
+    </div>
+  )}
+  {!project.figure && !project.video && thumbnailSrc && (
     <div class="entry-row__media project-row__media">
       <img
         data-entry-thumbnail class="entry-row__image project-row__image"
@@ -58,4 +73,15 @@ const thumbnailSrc = heroImage
     )}
   </div>
 </article>
+
+<script>
+  // "Reduce motion": stop autoplaying card videos and give them play controls instead.
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    document.querySelectorAll<HTMLVideoElement>(".project-row video").forEach((video) => {
+      video.pause();
+      video.removeAttribute("autoplay");
+      video.controls = true;
+    });
+  }
+</script>
 
